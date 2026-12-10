@@ -10,6 +10,7 @@
   "dependencies": {
     "@sap/cds": "^8",
     "cookie-parser": "^1",
+    "dotenv": "^16",
     "express": "^4",
     "multer": "^1",
     "node-fetch": "^2",

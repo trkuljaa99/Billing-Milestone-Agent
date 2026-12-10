@@ -6,6 +6,7 @@ const sessionStore    = require('./lib/session-store');
 const aiCore          = require('./lib/ai-core-client');
 const milestoneMapper = require('./lib/milestone-mapper');
 const s4Client        = require('./lib/s4-client');
+const { normalizeProposal } = require('./lib/milestone-tools');
 
 // ── Historical plans from real production data ────────────────────────────────
 
@@ -183,14 +184,10 @@ function processLLMResult(llmResult, session, sessionId) {
   let status = session.status;
 
   if (llmResult.type === 'tool_call' && llmResult.toolName === 'propose_milestones') {
-    const rawMs = llmResult.toolInput.milestones;
-    milestones = rawMs.map(m => ({ ...m, billingDocumentType: 'FAZ' }));
+    const proposal = normalizeProposal(llmResult.toolInput, session.milestones);
+    milestones = proposal.milestones;
     session.milestones = milestones;
-    session.target = {
-      amount:     Number(llmResult.toolInput.totalAmount || 0),
-      currency:   llmResult.toolInput.currency || (rawMs[0]?.currency ?? 'EUR'),
-      percentage: 100,
-    };
+    session.target = proposal.target;
     status = 'milestones_proposed';
 
     const conf     = llmResult.toolInput.confidence;
@@ -198,7 +195,9 @@ function processLLMResult(llmResult, session, sessionId) {
     const currency = llmResult.toolInput.currency;
     reply = `I have extracted ${milestones.length} billing milestones from the documents (confidence: ${conf}). ` +
             `Total contract value: ${currency} ${Number(total).toLocaleString('de-DE', { minimumFractionDigits: 2 })}. ` +
-            `Please review the table below. If everything looks correct, click "Create in SAP S/4HANA". ` +
+            `Click a "Source" reference in the table to see the exact contract clause each milestone comes from. ` +
+            (proposal.missing ? `⚠ ${proposal.missing} milestone(s) have no contract reference — please verify them manually. ` : '') +
+            `If everything looks correct, click "Create in SAP S/4HANA". ` +
             `Otherwise, describe any corrections in the chat.`;
 
     // Inject tool_result so the next user message is a valid Anthropic API continuation
@@ -390,6 +389,17 @@ module.exports = cds.service.impl(async function (srv) {
       coerced = value;
     }
 
+    // Audit trail: the contract source stays as extracted, but we record that
+    // the user overrode the value so reviewers can see it deviates from the contract.
+    if (String(milestone[field] ?? '') !== String(coerced)) {
+      milestone.userEdits = milestone.userEdits || [];
+      milestone.userEdits.push({
+        field,
+        oldValue: String(milestone[field] ?? ''),
+        newValue: String(coerced),
+        at:       new Date().toISOString(),
+      });
+    }
     milestone[field] = coerced;
     sessionStore.set(sessionId, session);
 

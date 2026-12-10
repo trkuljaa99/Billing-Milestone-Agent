@@ -104,14 +104,11 @@ cds.on('bootstrap', (app) => {
       let status = 'chatting';
 
       if (llmResult.type === 'tool_call' && llmResult.toolName === 'propose_milestones') {
-        const rawMs = llmResult.toolInput.milestones;
-        milestones = rawMs.map(m => ({ ...m, billingDocumentType: 'FAZ' }));
+        const { normalizeProposal } = require('./srv/lib/milestone-tools');
+        const proposal = normalizeProposal(llmResult.toolInput, null);
+        milestones = proposal.milestones;
         session.milestones = milestones;
-        session.target = {
-          amount:     Number(llmResult.toolInput.totalAmount || 0),
-          currency:   llmResult.toolInput.currency || (rawMs[0]?.currency ?? 'EUR'),
-          percentage: 100,
-        };
+        session.target = proposal.target;
         status = 'milestones_proposed';
 
         const conf     = llmResult.toolInput.confidence;
@@ -119,7 +116,9 @@ cds.on('bootstrap', (app) => {
         const currency = llmResult.toolInput.currency;
         reply = `I have extracted ${milestones.length} billing milestones from the documents (confidence: ${conf}). ` +
                 `Total contract value: ${currency} ${Number(total).toLocaleString('de-DE', { minimumFractionDigits: 2 })}. ` +
-                `Please review the table below. If everything looks correct, click "Create in SAP S/4HANA". ` +
+                `Click a "Source" reference in the table to see the exact contract clause each milestone comes from. ` +
+                (proposal.missing ? `⚠ ${proposal.missing} milestone(s) have no contract reference — please verify them manually. ` : '') +
+                `If everything looks correct, click "Create in SAP S/4HANA". ` +
                 `Otherwise, describe any corrections in the chat.`;
 
         session.conversationHistory.push({
@@ -178,12 +177,22 @@ cds.on('bootstrap', (app) => {
     const { v4: uuidv4 } = require('uuid');
     const sid = uuidv4();
 
+    const doc = 'DEV_Contract_M80550.pdf';
     const milestones = [
-      { milestoneNumber: 1, billingDate: '2026-03-01', amount: 87500,  percentage: 25, currency: 'EUR', description: 'Down payment',                       billingDocumentType: 'FAZ' },
-      { milestoneNumber: 2, billingDate: '2026-06-15', amount: 105000, percentage: 30, currency: 'EUR', description: 'Design approval & engineering freeze', billingDocumentType: 'FAZ' },
-      { milestoneNumber: 3, billingDate: '2026-09-30', amount: 87500,  percentage: 25, currency: 'EUR', description: 'Factory acceptance test (FAT)',        billingDocumentType: 'FAZ' },
+      { milestoneNumber: 1, billingDate: '2026-03-01', amount: 87500,  percentage: 25, currency: 'EUR', description: 'Down payment',                       billingDocumentType: 'FAZ', userEdits: [],
+        source: { documentName: doc, section: '§ 7.1 Down Payment', page: 6, basis: 'derived',
+                  quote: 'The Buyer shall pay 25 % of the Contract Price as a down payment within 30 days after signature of this Contract.',
+                  derivation: 'Signature date 2026-01-30 (§ 1, page 1) + 30 days = 2026-03-01; 25 % × EUR 350,000 = EUR 87,500.' } },
+      { milestoneNumber: 2, billingDate: '2026-06-15', amount: 105000, percentage: 30, currency: 'EUR', description: 'Design approval & engineering freeze', billingDocumentType: 'FAZ', userEdits: [],
+        source: { documentName: doc, section: 'Annex B – Payment Schedule, row 2', page: 14, basis: 'explicit',
+                  quote: '2 | Design approval / engineering freeze | 15.06.2026 | 30 % | EUR 105.000,00', derivation: '' } },
+      { milestoneNumber: 3, billingDate: '2026-09-30', amount: 87500,  percentage: 25, currency: 'EUR', description: 'Factory acceptance test (FAT)',        billingDocumentType: 'FAZ', userEdits: [],
+        source: { documentName: doc, section: '§ 7.3 Factory Acceptance', page: 7, basis: 'assumption',
+                  quote: '25 % of the Contract Price shall be invoiced upon successful completion of the Factory Acceptance Test.',
+                  derivation: 'The contract gives no FAT date; 2026-09-30 is the planned FAT date confirmed by the user in chat.' } },
     ];
-    const target = { amount: 350000, currency: 'EUR', percentage: 100 };
+    const target = { amount: 350000, currency: 'EUR', percentage: 100,
+      source: { documentName: doc, section: '§ 5 Contract Price', page: 4, basis: 'explicit', quote: 'The Contract Price amounts to EUR 350.000,00 (three hundred fifty thousand euros), net.', derivation: '' } };
 
     const session = {
       salesOrderId: 'DEV-M80550',

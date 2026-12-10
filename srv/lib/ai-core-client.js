@@ -71,7 +71,17 @@ Rules:
 6. If you are uncertain about ANY date, amount, percentage, or interpretation — ask the user a specific clarifying question in plain text. Do NOT call the propose_milestones tool when uncertain.
 7. When you have all information with confidence, call the propose_milestones tool.
 8. If the user provides corrections, update your understanding and call propose_milestones again with the corrected data.
-9. Look for payment schedules, installment plans, project milestones, and delivery-based payment terms in the documents.`;
+9. Look for payment schedules, installment plans, project milestones, and delivery-based payment terms in the documents.
+
+Source traceability (mandatory — the user must be able to verify every milestone against the contract):
+10. For EVERY milestone, fill the "source" object: the document file name, the chapter/clause/article/annex number AND heading as printed (e.g. "§ 7.2 Terms of Payment"), the page number, and a VERBATIM quote of the sentence or table row that defines the payment. Copy the quote exactly in the contract's original language — never paraphrase, translate or shorten words inside it; use "…" only to skip irrelevant parts.
+11. If the payment schedule is in a table, quote the relevant row and name the table (e.g. "Annex 2 – Payment Plan, row 3").
+12. Set "basis": "explicit" when date, amount and percentage are all written in the quoted text; "derived" when you calculated any of them (e.g. date = signing date + 8 weeks, amount = 30% × contract price); "assumption" when the contract does not state it and you inferred it or the user told you in chat.
+13. For "derived" and "assumption", write a short "derivation" explaining the calculation and citing every other clause you used (e.g. "Signing date 2026-03-02 from § 1 + 8 weeks per § 7.2(b) = 2026-04-27").
+14. Also fill "totalAmountSource" with the clause that states the total contract price.
+15. Never invent a section number or quote. If you cannot locate the passage, set section to "not found", quote to "", basis to "assumption", and explain in "derivation" — and mention this to the user.
+16. When the user corrects a value in chat, keep the original contract source, set basis to "assumption" and note in "derivation" that the value was changed by the user (old → new value).
+17. In your plain-text messages, reference clauses the same way (e.g. "per § 7.2 on page 5 …") so the user can find them quickly.`;
 
 /**
  * Converts our internal conversation history (Anthropic-style) to Gemini `contents` format.

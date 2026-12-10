@@ -3,6 +3,24 @@ using { sap } from '@sap/cds/common';
 @path: '/api'
 service AgentService {
 
+  /** Where in the contract a milestone (or the contract total) comes from. */
+  type ContractSource {
+    documentName : String;
+    section      : String;   // e.g. "§ 7.2 Terms of Payment"
+    page         : Integer;
+    quote        : String;   // verbatim contract text
+    basis        : String;   // explicit | derived | assumption
+    derivation   : String;   // how the value was calculated, if not explicit
+  }
+
+  /** Audit trail of manual changes made in the milestone table. */
+  type UserEdit {
+    field    : String;
+    oldValue : String;
+    newValue : String;
+    at       : String;
+  }
+
   /**
    * Handles all chat turns after the initial document upload.
    * The initial upload is handled by a custom Express route /api/upload.
@@ -20,11 +38,15 @@ service AgentService {
       percentage      : Decimal(5,2);
       currency        : String;
       description     : String;
+      billingDocumentType : String;
+      source          : ContractSource;
+      userEdits       : array of UserEdit;
     };
     target : {
       amount     : Decimal(16,2);
       currency   : String;
       percentage : Decimal(5,2);
+      source     : ContractSource;
     };
     status     : String;
     suggestion : array of {

@@ -455,6 +455,49 @@
     .milestone-table tbody tr.target-row td { background: #fff8e1; color: #7a5c00; font-style: italic; }
     .milestone-table tbody tr.target-row:hover td { background: #fff3cd; }
 
+    /* ── Contract source traceability ───────────────────────────────── */
+    .src-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      max-width: 220px; padding: 3px 9px;
+      border: 1px solid var(--joule-border-2); border-radius: 999px;
+      background: var(--joule-surface); color: var(--joule-brand);
+      font: inherit; font-size: 12px; font-style: normal; cursor: pointer;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      transition: background var(--transition), border-color var(--transition);
+    }
+    .src-chip:hover, .src-chip[aria-expanded="true"] { background: var(--joule-brand-light); border-color: var(--joule-brand); }
+    .src-chip:focus-visible { outline: 2px solid var(--joule-brand); outline-offset: 2px; }
+    .src-chip .src-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+    .src-dot.explicit   { background: var(--joule-green); }
+    .src-dot.derived    { background: var(--joule-orange); }
+    .src-dot.assumption { background: var(--joule-red); }
+    .src-chip.missing { color: var(--joule-red); border-color: var(--joule-red); }
+    .src-edited {
+      margin-left: 6px; padding: 1px 6px; border-radius: 4px;
+      font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+      background: var(--joule-orange-bg); color: var(--joule-orange);
+    }
+    .milestone-table tbody tr.source-detail td,
+    .milestone-table tbody tr.source-detail:hover td {
+      background: var(--joule-surface-2); white-space: normal; font-style: normal; color: var(--joule-text-1);
+      padding: 12px 16px 14px;
+    }
+    .src-detail-head { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--joule-text-2); margin-bottom: 8px; }
+    .src-detail-head strong { color: var(--joule-text-1); }
+    .src-basis { padding: 1px 7px; border-radius: 4px; font-weight: 700; font-size: 11px; }
+    .src-basis.explicit   { background: var(--joule-green-bg);  color: var(--joule-green); }
+    .src-basis.derived    { background: var(--joule-orange-bg); color: var(--joule-orange); }
+    .src-basis.assumption { background: var(--joule-red-bg);    color: var(--joule-red); }
+    .src-quote {
+      margin: 0 0 8px; padding: 8px 12px;
+      border-left: 3px solid var(--joule-brand); background: var(--joule-surface);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-family: Georgia, 'Times New Roman', serif; font-size: 13px; line-height: 1.5; color: var(--joule-text-1);
+      max-width: 72ch;
+    }
+    .src-derivation { font-size: 12px; color: var(--joule-text-2); line-height: 1.5; max-width: 80ch; }
+    .src-edits { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--joule-orange); }
+
     /* ── Editable cells ─────────────────────────────────────────────── */
     .cell-editable { cursor: text; position: relative; }
     .cell-editable:hover { background: rgba(107,64,240,.06) !important; }
@@ -1761,6 +1804,7 @@ function buildMilestoneCard(milestones, status, target) {
             <th>Type</th>
             <th>Date Cat.</th>
             <th>Description</th>
+            <th>Source</th>
           </tr>
         </thead>
         <tbody id="milestone-tbody-${Date.now()}"></tbody>
@@ -1822,6 +1866,9 @@ function buildMilestoneCard(milestones, status, target) {
     makeCellEditable(tdDesc, m, 'description');
     tr.appendChild(tdDesc);
 
+    // Source (contract clause — click to expand the verbatim quote)
+    tr.appendChild(buildSourceCell(m, tr));
+
     tbody.appendChild(tr);
   });
 
@@ -1842,6 +1889,9 @@ function buildMilestoneCard(milestones, status, target) {
       <td><span class="type-tag f2">F2</span></td>
       <td>05</td>
       <td>Final closing invoice</td>`;
+    // Final row: cite the last contract payment step, falling back to the contract-price clause
+    const f2Src = lastMs?.source || target.source;
+    tr.appendChild(buildSourceCell({ ...(lastMs || {}), source: f2Src, userEdits: lastMs?.userEdits || [] }, tr));
     tbody.appendChild(tr);
   }
 
@@ -1853,6 +1903,82 @@ function buildMilestoneCard(milestones, status, target) {
   card.appendChild(actions);
 
   return card;
+}
+
+// ── Contract source cell ──────────────────────────────────────────────────────
+
+const BASIS_LABEL = {
+  explicit:   'Stated in contract',
+  derived:    'Calculated from contract',
+  assumption: 'Assumption / not in contract',
+};
+
+function buildSourceCell(m, tr) {
+  const td  = document.createElement('td');
+  const src = m.source;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'src-chip';
+  btn.setAttribute('aria-expanded', 'false');
+
+  if (!src || (!src.quote && (!src.section || src.section === 'not found'))) {
+    btn.classList.add('missing');
+    btn.innerHTML = `<span class="src-dot assumption"></span>No reference`;
+  } else {
+    const basis = BASIS_LABEL[src.basis] ? src.basis : 'assumption';
+    const label = [src.section, src.page ? `p. ${src.page}` : ''].filter(Boolean).join(' · ');
+    btn.innerHTML = `<span class="src-dot ${basis}"></span>${esc(label || src.documentName || 'Source')}`;
+    btn.title = `${BASIS_LABEL[basis]} — click to show contract text`;
+  }
+  td.appendChild(btn);
+
+  if (m.userEdits && m.userEdits.length) {
+    const badge = document.createElement('span');
+    badge.className = 'src-edited';
+    badge.textContent = 'edited';
+    badge.title = 'Values were changed manually and may differ from the contract';
+    td.appendChild(badge);
+  }
+
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('source-detail')) {
+      next.remove();
+      btn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    const detail = document.createElement('tr');
+    detail.className = 'source-detail';
+    const cell = document.createElement('td');
+    cell.colSpan = tr.children.length;
+    cell.innerHTML = renderSourceDetail(m);
+    detail.appendChild(cell);
+    tr.after(detail);
+    btn.setAttribute('aria-expanded', 'true');
+  });
+
+  return td;
+}
+
+function renderSourceDetail(m) {
+  const src   = m.source || {};
+  const basis = BASIS_LABEL[src.basis] ? src.basis : 'assumption';
+  const head = [
+    src.documentName ? `<span>Document: <strong>${esc(src.documentName)}</strong></span>` : '',
+    src.section      ? `<span>Clause: <strong>${esc(src.section)}</strong></span>` : '',
+    src.page         ? `<span>Page: <strong>${esc(String(src.page))}</strong></span>` : '',
+    `<span class="src-basis ${basis}">${BASIS_LABEL[basis]}</span>`,
+  ].join('');
+  const quote = src.quote
+    ? `<blockquote class="src-quote">“${esc(src.quote)}”</blockquote>`
+    : `<div class="src-derivation" style="color:var(--joule-red)">No verbatim contract text was found for this milestone. Check it against the contract before posting to SAP.</div>`;
+  const derivation = src.derivation ? `<div class="src-derivation"><strong>How it was derived:</strong> ${esc(src.derivation)}</div>` : '';
+  const edits = (m.userEdits || []).length
+    ? `<ul class="src-edits">${m.userEdits.map(e =>
+        `<li>✎ ${esc(e.field)} changed manually: ${esc(e.oldValue)} → ${esc(e.newValue)}</li>`).join('')}</ul>`
+    : '';
+  return `<div class="src-detail-head">${head}</div>${quote}${derivation}${edits}`;
 }
 
 // ── Cell editing ──────────────────────────────────────────────────────────────
@@ -2038,8 +2164,19 @@ async function commitEdit(td, m, field, newValue, originalValue) {
     }
 
     const data = envelope.value ?? envelope;
+    m.userEdits = m.userEdits || [];
+    m.userEdits.push({ field, oldValue: originalValue, newValue: String(data.newValue), at: new Date().toISOString() });
     if (field === 'amount' || field === 'percentage') m[field] = parseFloat(data.newValue);
     else m[field] = data.newValue;
+
+    // Refresh the Source cell so the "edited" badge appears
+    const row = td.closest('tr');
+    const srcTd = row && row.lastElementChild;
+    if (srcTd && srcTd.querySelector('.src-chip')) {
+      const open = row.nextElementSibling && row.nextElementSibling.classList.contains('source-detail');
+      if (open) row.nextElementSibling.remove();
+      srcTd.replaceWith(buildSourceCell(m, row));
+    }
 
     renderCellValue(td, m, field);
     td.classList.add('cell-dirty');
