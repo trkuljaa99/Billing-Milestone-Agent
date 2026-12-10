@@ -98,20 +98,111 @@ async function createBillingPlanItem(salesOrder, billingPlan, payload, { jwt } =
 }
 
 /**
- * Fetches the billing plan ID for the sales order, then creates all milestone items sequentially.
- * Returns { billingPlanId, count }.
+ * Reads the existing items of a header billing plan.
  */
-async function createAllMilestones(salesOrder, sapPayloads, { jwt } = {}) {
-  const billingPlanId = await getBillingPlanId(salesOrder, { jwt });
-
-  let count = 0;
-  for (const payload of sapPayloads) {
-    const enrichedPayload = { ...payload, BillingPlan: billingPlanId };
-    await createBillingPlanItem(salesOrder, billingPlanId, enrichedPayload, { jwt });
-    count++;
+async function getBillingPlanItems(salesOrder, billingPlan, { jwt } = {}) {
+  try {
+    const res = await executeHttpRequest(getDestination(jwt), {
+      method:  'get',
+      url:     `${SERVICE_PATH}/A_SalesOrderBillingPlan(SalesOrder='${odataKey(salesOrder)}',BillingPlan='${odataKey(billingPlan)}')/to_BillingPlanItem`,
+      headers: { Accept: 'application/json' },
+    });
+    return res.data?.d?.results || [];
+  } catch (err) {
+    throw new Error(`GET BillingPlanItems failed: ${describeError(err)}`);
   }
-
-  return { billingPlanId, count };
 }
 
-module.exports = { getBillingPlanId, createBillingPlanItem, createAllMilestones, SERVICE_PATH };
+/**
+ * Creates all items in ONE OData $batch changeset, so S/4 either creates all
+ * of them or none (no half-built billing plans if one item is rejected).
+ */
+async function createItemsInChangeset(salesOrder, billingPlan, payloads, { jwt } = {}) {
+  const CRLF = '\r\n';
+  const batch = `batch_${Date.now()}`;
+  const cs    = `changeset_${Date.now()}`;
+  const path  = `A_SalesOrderBillingPlan(SalesOrder='${odataKey(salesOrder)}',BillingPlan='${odataKey(billingPlan)}')/to_BillingPlanItem`;
+
+  const parts = payloads.map((p, i) => [
+    `--${cs}`,
+    'Content-Type: application/http',
+    'Content-Transfer-Encoding: binary',
+    `Content-ID: ${i + 1}`,
+    '',
+    `POST ${path} HTTP/1.1`,
+    'Content-Type: application/json',
+    'Accept: application/json',
+    '',
+    JSON.stringify(p),
+    '',
+  ].join(CRLF)).join(CRLF);
+
+  const body = [
+    `--${batch}`,
+    `Content-Type: multipart/mixed; boundary=${cs}`,
+    '',
+    parts,
+    `--${cs}--`,
+    `--${batch}--`,
+    '',
+  ].join(CRLF);
+
+  let res;
+  try {
+    res = await executeHttpRequest(getDestination(jwt), {
+      method:  'post',
+      url:     `${SERVICE_PATH}/$batch`,
+      data:    body,
+      headers: { 'Content-Type': `multipart/mixed; boundary=${batch}`, Accept: 'multipart/mixed' },
+    }, { fetchCsrf: true });
+  } catch (err) {
+    throw new Error(`$batch request failed: ${describeError(err)}`);
+  }
+
+  // Each operation in the response has its own "HTTP/1.1 <status>" line.
+  // On a rolled-back changeset S/4 returns a single error response instead.
+  const text     = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  const statuses = [...text.matchAll(/HTTP\/1\.1 (\d{3})/g)].map(m => Number(m[1]));
+  const failed   = statuses.find(s => s >= 400);
+  if (failed || statuses.length !== payloads.length) {
+    const msg = (text.match(/"message"\s*:\s*\{[^}]*"value"\s*:\s*"([^"]+)"/) || [])[1];
+    throw new Error(`S/4 rejected the billing plan (HTTP ${failed || res.status}): ${msg || text.slice(0, 800)}. Nothing was created.`);
+  }
+  return statuses.length;
+}
+
+/**
+ * Creates all milestones on the sales order's header billing plan.
+ *  - refuses if the plan already has dates (avoids duplicates); the user
+ *    must clear them in VA02 or pass replace=false knowingly
+ *  - all-or-nothing via $batch changeset (set S4_USE_BATCH=false to fall
+ *    back to sequential POSTs, e.g. for the local mock)
+ *  - reads the created items back so S/4-derived fields can be checked
+ * Returns { billingPlanId, count, items }.
+ */
+async function createAllMilestones(salesOrder, sapPayloads, { jwt, allowExisting = false } = {}) {
+  const billingPlanId = await getBillingPlanId(salesOrder, { jwt });
+
+  const existing = await getBillingPlanItems(salesOrder, billingPlanId, { jwt });
+  if (existing.length && !allowExisting) {
+    throw new Error(`Billing plan ${billingPlanId} of Sales Order ${salesOrder} already has ${existing.length} date(s). ` +
+      `Nothing was created. Remove the existing dates in VA02 first, or check that this is the right sales order.`);
+  }
+
+  let count;
+  if (process.env.S4_USE_BATCH === 'false') {
+    count = 0;
+    for (const payload of sapPayloads) {
+      await createBillingPlanItem(salesOrder, billingPlanId, payload, { jwt });
+      count++;
+    }
+  } else {
+    count = await createItemsInChangeset(salesOrder, billingPlanId, sapPayloads, { jwt });
+  }
+
+  let items = [];
+  try { items = await getBillingPlanItems(salesOrder, billingPlanId, { jwt }); } catch { /* read-back is informational */ }
+  return { billingPlanId, count, items };
+}
+
+module.exports = { getBillingPlanId, getBillingPlanItems, createBillingPlanItem, createAllMilestones, SERVICE_PATH };

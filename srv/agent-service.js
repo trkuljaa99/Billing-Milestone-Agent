@@ -300,6 +300,9 @@ module.exports = cds.service.impl(async function (srv) {
     // Forward the user's token so a PrincipalPropagation destination posts as that user
     const authHeader = req.http?.req?.headers?.authorization || '';
     const jwt = /^bearer /i.test(authHeader) ? authHeader.slice(7) : undefined;
+    if (process.env.S4_DESTINATION && process.env.NODE_ENV === 'production' && !jwt) {
+      return req.error(401, 'No user token available — principal propagation to S/4HANA requires opening the app through the App Router.');
+    }
 
     let result;
     try {
@@ -311,9 +314,22 @@ module.exports = cds.service.impl(async function (srv) {
     session.status = 'created';
     sessionStore.set(sessionId, session);
 
+    // Compare S/4-derived fields (read-only in the API, set by date category
+    // customizing) with the reference pattern, and report any differences.
+    const warnings = [];
+    const created  = (result.items || []).slice(-sapPayloads.length);
+    created.forEach((it, i) => {
+      const exp = milestoneMapper.expectedDerivedFields(i, sapPayloads.length);
+      for (const [f, v] of Object.entries(exp)) {
+        if (it[f] !== undefined && String(it[f]) !== v) warnings.push(`item ${it.BillingPlanItem}: ${f} is "${it[f]}" (expected "${v}")`);
+      }
+    });
+    if (warnings.length) console.warn('[createInSAP] Derived-field differences:', warnings);
+
     return {
       success: true,
-      message: `Successfully created ${result.count} billing plan item(s) for Sales Order ${session.salesOrderId} on Billing Plan ${result.billingPlanId}.`,
+      message: `Successfully created ${result.count} billing plan item(s) for Sales Order ${session.salesOrderId} on Billing Plan ${result.billingPlanId}.` +
+               (warnings.length ? ` Please check in VA03 — S/4 derived different values: ${warnings.join('; ')}.` : ''),
       created: result.count,
       billingPlan: result.billingPlanId
     };

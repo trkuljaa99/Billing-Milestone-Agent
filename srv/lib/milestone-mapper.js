@@ -43,33 +43,35 @@ function mapToSAPPayload(milestones, salesOrder, billingPlan, contractTotal) {
     const isFinal = i === total - 1;
     const odataDate = toODataDate(m.billingDate);
 
-    return {
-      SalesOrder:  salesOrder,
-      BillingPlan: billingPlan,
-
-      // Dates
-      BillingPlanBillingDate:    odataDate,
-      BillingPlanServiceEndDate: odataDate,
-
-      // Amounts
-      BillingPlanAmount:        String((isFinal ? fullValue : Number(m.amount)).toFixed(2)),
-      BillingPlanAmountPercent: isFinal ? '0.00' : String(Number(m.percentage).toFixed(2)),
-      TransactionCurrency:      m.currency,
-
-      // Business-rule-driven fields
+    // Only fields that API_SALES_ORDER_SRV (S/4HANA 2025 FPS02) marks as
+    // creatable on A_SalesOrderBillingPlanItem are sent. SalesOrder/BillingPlan
+    // come from the URL; TransactionCurrency, ServiceEndDate, BillingPlanType,
+    // BillingRule (4/3), MilestoneUsage (Z001–Z003) and AdoptingBillingDateID
+    // are read-only and are derived by S/4 from the date category (03/05).
+    const payload = {
       BillingPlanDateCategory:     isFinal ? '05' : '03',
+      BillingPlanBillingDate:      odataDate,
+      BillingPlanAmount:           (isFinal ? fullValue : Number(m.amount)).toFixed(2),
+      BillingPlanAmountPercent:    isFinal ? '0.00' : Number(m.percentage).toFixed(2),
       ProposedBillingDocumentType: isFinal ? 'F2' : 'FAZ',
-      BillingPlanBillingRule:      isFinal ? '3'  : '4',
-      BillingPlanMilestoneUsage:   getMilestoneUsage(i, total),
-
-      // Hardcoded constants matching the reference data
       BillingBlockReason:          '02',
-      BillingPlanType:             'Z1',
-      AdoptingBillingDateID:       '1',
-      CustomerPaymentTerms:        '',
-      BillingPlanDateDescriptionCode: ''
     };
+    if (m.paymentTerms) payload.CustomerPaymentTerms = String(m.paymentTerms).toUpperCase();
+    return payload;
   });
 }
 
-module.exports = { mapToSAPPayload, toODataDate, getMilestoneUsage };
+/**
+ * Fields S/4 derives from the date category. Used only to compare what was
+ * created against the expected reference values (see s4-client verification).
+ */
+function expectedDerivedFields(index, total) {
+  const isFinal = index === total - 1;
+  return {
+    BillingPlanBillingRule:    isFinal ? '3' : '4',
+    BillingPlanMilestoneUsage: getMilestoneUsage(index, total),
+    BillingPlanType:           'Z1',
+  };
+}
+
+module.exports = { mapToSAPPayload, toODataDate, getMilestoneUsage, expectedDerivedFields };
