@@ -11,6 +11,8 @@ mock-s4/node_modules/
 gen/
 mta_archives/
 *.mtar
+Makefile_*.mta
+.*_mta_build_tmp/
 .cds-mtxs/
 
 # Logs
