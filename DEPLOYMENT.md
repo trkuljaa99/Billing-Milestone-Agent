@@ -8,7 +8,7 @@ with **principal propagation** (every billing plan change in S/4 is posted under
 Browser ──► App Router (XSUAA login) ──► billing-milestone-srv (CAP, Node.js)
                                              │            │
                                              │            └─► SAP AI Core – gemini-2.5-pro / claude-4.5-sonnet
-                                             └─► Destination S4HANA_BILLING ─► Cloud Connector ─► S/4HANA
+                                             └─► Destination S4HANA_Billing ─► Cloud Connector ─► S/4HANA
                                                  (PrincipalPropagation: user JWT → X.509 cert → S/4 user)
 ```
 
@@ -77,19 +77,22 @@ cf deploy mta_archives/billing-milestone-agent_1.0.0.mtar
 
 This creates: `billing-milestone-router` (the app URL users open), `billing-milestone-srv`, and the service instances `billing-xsuaa`, `billing-destination` and `billing-connectivity`. It binds the existing AI Core instance.
 
-## 5. Destination `S4HANA_BILLING` (BTP admin)
+## 5. Destination `S4HANA_Billing` (BTP admin)
 
-BTP Cockpit → subaccount → *Connectivity → Destinations → New Destination*:
+BTP Cockpit → subaccount → *Connectivity → Destinations → New Destination*.
+The name is **case-sensitive** and must match `S4_DESTINATION` in `mta.yaml`.
 
 | Field | Value |
 |---|---|
-| Name | `S4HANA_BILLING` |
+| Name | `S4HANA_Billing` |
 | Type | HTTP |
-| URL | `http://s4qua:443` (virtual host from 2.5; use `http`, because Cloud Connector does the TLS) |
+| URL | the Cloud Connector virtual host. In QA this is the same one the existing `Q01` destination uses. Use `http`, because Cloud Connector does the TLS. |
 | Proxy Type | OnPremise |
 | Authentication | **PrincipalPropagation** |
-| Location ID | (if set in 2.6) |
+| Location ID | **required** if the Cloud Connector has one (QA: the same as destination `Q01`) |
 | Additional property `sap-client` | `100` (S/4 QA client) |
+
+Test it with the read-only check `https://<app URL>/s4check?salesOrder=<an order with a billing plan>`. It should return `"ok": true` and the order's existing billing plan dates.
 
 **Check Connection** should return a reachable status. A 401/403 on the check is normal for principal propagation, because no user is attached.
 

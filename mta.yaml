@@ -38,7 +38,7 @@ modules:
       AICORE_MODEL_CLAUDE: anthropic--claude-4.5-sonnet
       AICORE_RESOURCE_GROUP: default
       # BTP destination pointing via Cloud Connector to S/4HANA
-      S4_DESTINATION: S4HANA_BILLING
+      S4_DESTINATION: S4HANA_Billing    # exact (case-sensitive) name in the subaccount
     provides:
       - name: srv-api
         properties:
