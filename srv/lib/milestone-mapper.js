@@ -27,10 +27,17 @@ function getMilestoneUsage(index, total) {
  * @param {object[]} milestones - Raw milestone objects from LLM tool output
  * @param {string} salesOrder   - SAP Sales Order ID
  * @param {string} billingPlan  - SAP Billing Plan number (fetched from S/4)
+ * @param {number} [contractTotal] - Total contract value. The final F2 item
+ *   (date category 05, billing rule 3) carries the FULL contract value at
+ *   0 %, because the final invoice offsets the FAZ down payments. This
+ *   matches real billing plans in the customer system (e.g. SO 40168457).
  * @returns {object[]} Array of SAP OData POST payload objects
  */
-function mapToSAPPayload(milestones, salesOrder, billingPlan) {
+function mapToSAPPayload(milestones, salesOrder, billingPlan, contractTotal) {
   const total = milestones.length;
+  const fullValue = Number(contractTotal) > 0
+    ? Number(contractTotal)
+    : milestones.reduce((s, m) => s + Number(m.amount || 0), 0);
 
   return milestones.map((m, i) => {
     const isFinal = i === total - 1;
@@ -45,7 +52,7 @@ function mapToSAPPayload(milestones, salesOrder, billingPlan) {
       BillingPlanServiceEndDate: odataDate,
 
       // Amounts
-      BillingPlanAmount:        String(Number(m.amount).toFixed(2)),
+      BillingPlanAmount:        String((isFinal ? fullValue : Number(m.amount)).toFixed(2)),
       BillingPlanAmountPercent: isFinal ? '0.00' : String(Number(m.percentage).toFixed(2)),
       TransactionCurrency:      m.currency,
 

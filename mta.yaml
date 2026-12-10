@@ -31,9 +31,11 @@ modules:
       NODE_ENV: production
       # Model on SAP AI Core (generative AI hub). Use the deployment ID from
       # AI Launchpad → ML Operations → Deployments (scenario foundation-models).
-      AICORE_PROVIDER: claude                       # claude | gemini
-      AICORE_DEPLOYMENT_ID_CLAUDE: "<claude-deployment-id>"
-      AICORE_DEPLOYMENT_ID_GEMINI: "<gemini-deployment-id>"
+      AICORE_PROVIDER: gemini                       # gemini | claude
+      AICORE_DEPLOYMENT_ID_GEMINI: de787be13da702fd # gemini-2.5-pro (config Building_Mileston_Creation_Agent)
+      AICORE_MODEL_GEMINI: gemini-2.5-pro
+      AICORE_DEPLOYMENT_ID_CLAUDE: d2ce7dc6d821d933 # anthropic--claude-4.5-sonnet
+      AICORE_MODEL_CLAUDE: anthropic--claude-4.5-sonnet
       AICORE_RESOURCE_GROUP: default
       # BTP destination pointing via Cloud Connector to S/4HANA
       S4_DESTINATION: S4HANA_BILLING

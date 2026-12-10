@@ -293,7 +293,8 @@ module.exports = cds.service.impl(async function (srv) {
     const sapPayloads = milestoneMapper.mapToSAPPayload(
       session.milestones,
       session.salesOrderId,
-      null // billingPlan fetched dynamically by s4-client
+      null, // billingPlan fetched dynamically by s4-client
+      session.target?.amount
     );
 
     // Forward the user's token so a PrincipalPropagation destination posts as that user

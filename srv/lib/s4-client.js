@@ -53,20 +53,31 @@ function describeError(err) {
  * $metadata (S/4HANA 2025 FPS02) before go-live.
  */
 async function getBillingPlanId(salesOrder, { jwt } = {}) {
-  try {
-    const res = await executeHttpRequest(getDestination(jwt), {
-      method:  'get',
-      url:     `${SERVICE_PATH}/A_SalesOrder('${odataKey(salesOrder)}')/to_BillingPlan`,
-      params:  { $select: 'BillingPlan' },
-      headers: { Accept: 'application/json' },
-    });
-    const d = res.data?.d;
-    const id = d?.BillingPlan ?? d?.results?.[0]?.BillingPlan;
-    if (!id) throw new Error(`Sales Order ${salesOrder} has no billing plan.`);
-    return id;
-  } catch (err) {
-    throw new Error(`GET BillingPlan failed for SalesOrder ${salesOrder}: ${describeError(err)}`);
+  const so = odataKey(salesOrder);
+  // Tried in order; the first one that returns a BillingPlan wins.
+  // A_SalesOrderBillingPlanItem is confirmed in the customer system (2025 FPS02);
+  // it only helps if the plan already has items, so header lookups come first.
+  const attempts = [
+    { url: `${SERVICE_PATH}/A_SalesOrder('${so}')/to_BillingPlan`, params: { $select: 'BillingPlan' } },
+    { url: `${SERVICE_PATH}/A_SalesOrderBillingPlan`,     params: { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' } },
+    { url: `${SERVICE_PATH}/A_SalesOrderBillingPlanItem`, params: { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' } },
+  ];
+  const errors = [];
+  for (const a of attempts) {
+    try {
+      const res = await executeHttpRequest(getDestination(jwt), {
+        method: 'get', url: a.url, params: a.params, headers: { Accept: 'application/json' },
+      });
+      const d = res.data?.d;
+      const id = d?.BillingPlan ?? d?.results?.[0]?.BillingPlan;
+      if (id) return id;
+      errors.push(`${a.url}: no billing plan`);
+    } catch (err) {
+      errors.push(`${a.url}: ${describeError(err)}`);
+    }
   }
+  throw new Error(`No billing plan found for SalesOrder ${salesOrder}. ` +
+    `Make sure the sales order has a billing plan (VA02). Details: ${errors.join(' | ')}`.slice(0, 1500));
 }
 
 /**
