@@ -1,0 +1,31 @@
+{
+  "xsappname": "billing-milestone-agent",
+  "tenant-mode": "dedicated",
+  "description": "Billing Milestone Agent – contract analysis and S/4HANA billing plan creation",
+  "scopes": [
+    {
+      "name": "$XSAPPNAME.BillingUser",
+      "description": "Upload contracts, review milestones and post them to S/4HANA"
+    }
+  ],
+  "role-templates": [
+    {
+      "name": "BillingUser",
+      "description": "Billing Milestone Agent user",
+      "scope-references": ["$XSAPPNAME.BillingUser"]
+    }
+  ],
+  "role-collections": [
+    {
+      "name": "BillingMilestoneAgent_User",
+      "description": "Billing Milestone Agent – business user",
+      "role-template-references": ["$XSAPPNAME.BillingUser"]
+    }
+  ],
+  "oauth2-configuration": {
+    "token-validity": 3600,
+    "redirect-uris": [
+      "https://*.hana.ondemand.com/**"
+    ]
+  }
+}

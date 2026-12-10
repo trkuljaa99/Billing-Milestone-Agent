@@ -9,6 +9,8 @@ mock-s4/node_modules/
 
 # SAP CDS build artifacts
 gen/
+mta_archives/
+*.mtar
 .cds-mtxs/
 
 # Logs

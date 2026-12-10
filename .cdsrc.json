@@ -1,13 +1,21 @@
 {
   "requires": {
-    "db": {
-      "kind": "sqlite",
-      "credentials": {
-        "database": ":memory:"
+    "[development]": {
+      "auth": "dummy",
+      "db": {
+        "kind": "sqlite",
+        "credentials": {
+          "database": ":memory:"
+        }
       }
+    },
+    "[production]": {
+      "auth": "xsuaa"
     }
   },
-  "server": {
-    "cors": true
+  "[development]": {
+    "server": {
+      "cors": true
+    }
   }
 }

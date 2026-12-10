@@ -1,6 +1,7 @@
 using { sap } from '@sap/cds/common';
 
 @path: '/api'
+@requires: 'BillingUser'
 service AgentService {
 
   /** Where in the contract a milestone (or the contract total) comes from. */

@@ -3,12 +3,16 @@
   "version": "1.0.0",
   "description": "CAP-based billing milestone creation agent for SAP S/4HANA",
   "scripts": {
-    "start": "cds run",
+    "start": "cds-serve",
+    "start:local": "cds run",
     "dev": "cds watch",
     "mock-s4": "node mock-s4/server.js"
   },
   "dependencies": {
+    "@sap-cloud-sdk/connectivity": "^4.10.0",
+    "@sap-cloud-sdk/http-client": "^4.10.0",
     "@sap/cds": "^8",
+    "@sap/xssec": "^4.16.0",
     "cookie-parser": "^1",
     "dotenv": "^16",
     "express": "^4",
@@ -18,5 +22,8 @@
   },
   "devDependencies": {
     "@sap/cds-dk": "^8"
+  },
+  "engines": {
+    "node": "^22.0.0 || ^24.0.0"
   }
 }

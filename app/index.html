@@ -975,6 +975,38 @@
 <div id="toasts"></div>
 
 <script>
+// ── CSRF token for the SAP App Router ───────────────────────────────────────
+// On BTP the App Router rejects POSTs without an x-csrf-token header.
+// Fetch one once, attach it to every state-changing request, and refetch
+// once if the router reports it as expired. Locally (no router) the header
+// is simply ignored.
+(function () {
+  const nativeFetch = window.fetch.bind(window);
+  let csrfToken = null;
+  async function getCsrf(force) {
+    if (csrfToken && !force) return csrfToken;
+    try {
+      const r = await nativeFetch('/', { method: 'HEAD', headers: { 'x-csrf-token': 'fetch' }, credentials: 'same-origin' });
+      csrfToken = r.headers.get('x-csrf-token') || 'unsafe';
+    } catch { csrfToken = 'unsafe'; }
+    return csrfToken;
+  }
+  window.fetch = async function (input, init = {}) {
+    const method = (init.method || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD') return nativeFetch(input, init);
+    const withToken = async (force) => {
+      const headers = new Headers(init.headers || {});
+      headers.set('x-csrf-token', await getCsrf(force));
+      return nativeFetch(input, { ...init, headers, credentials: 'same-origin' });
+    };
+    let res = await withToken(false);
+    if (res.status === 403 && (res.headers.get('x-csrf-token') || '').toLowerCase() === 'required') {
+      res = await withToken(true);
+    }
+    return res;
+  };
+})();
+
 const API_BASE = '';
 let sessionId = null;
 let isWorking = false;

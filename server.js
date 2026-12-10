@@ -9,7 +9,7 @@ const express      = require('express');
 const path         = require('path');
 const { v4: uuidv4 } = require('uuid');
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 10 } });
 
 function getSessionStore() { return require('./srv/lib/session-store'); }
 function getDocReader()    { return require('./srv/lib/pdf-extractor'); }
@@ -35,9 +35,31 @@ IMPORTANT: Return ONLY a JSON array, no markdown fences, no explanation:
 [{"salesOrderId":"40000001","customerName":"...","projectName":"...","confidence":"high|medium|low"}]`;
 }
 
+// ── Authentication for the custom Express routes ─────────────────────────────
+// CAP protects the /api service actions itself (cds.requires.auth = xsuaa in
+// production). The plain Express routes below are outside CAP, so in
+// production they validate the XSUAA token forwarded by the App Router and
+// require the BillingUser scope.
+const IS_PROD = process.env.NODE_ENV === 'production';
+let xsuaaService;
+async function requireUser(req, res, next) {
+  if (!IS_PROD) return next();
+  try {
+    const xssec = require('@sap/xssec');
+    xsuaaService = xsuaaService || new xssec.XsuaaService(cds.env.requires.auth.credentials);
+    const ctx = await xssec.createSecurityContext(xsuaaService, { req });
+    if (!ctx.checkLocalScope('BillingUser')) return res.status(403).json({ error: 'Missing role BillingUser' });
+    req.securityContext = ctx;
+    next();
+  } catch (err) {
+    res.status(401).json({ error: 'Unauthorized' });
+  }
+}
+
 cds.on('bootstrap', (app) => {
   app.use(cookieParser());
   app.use('/resources', express.static(path.join(__dirname, 'resources')));
+  app.use(['/upload', '/api/suggestSalesOrder', '/api/devMockSession'], requireUser);
 
   app.post('/upload', upload.array('files'), async (req, res) => {
     const sessionStore = getSessionStore();
@@ -173,6 +195,7 @@ cds.on('bootstrap', (app) => {
 
   // ── POST /api/devMockSession — dev shortcut, seeds a fake session instantly ──
   app.post('/api/devMockSession', express.json(), (req, res) => {
+    if (IS_PROD) return res.status(404).end();
     const sessionStore = getSessionStore();
     const { v4: uuidv4 } = require('uuid');
     const sid = uuidv4();

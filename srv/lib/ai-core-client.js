@@ -3,17 +3,43 @@
 const fetch = require('node-fetch');
 const { TOOLS } = require('./milestone-tools');
 
+// ── AI Core service binding (BTP Cloud Foundry) ─────────────────────────────
+// On BTP the AI Core instance is bound to the app, so credentials come from
+// VCAP_SERVICES and only the deployment IDs are set as env vars
+// (AICORE_DEPLOYMENT_ID_CLAUDE / AICORE_DEPLOYMENT_ID_GEMINI).
+// Locally, the explicit AICORE_* variables from .env are used instead.
+let boundCreds;
+function aiCoreBinding() {
+  if (boundCreds !== undefined) return boundCreds;
+  boundCreds = null;
+  try {
+    const vcap = JSON.parse(process.env.VCAP_SERVICES || '{}');
+    const inst = (vcap.aicore || [])[0]
+      || Object.values(vcap).flat().find(s => (s.tags || []).includes('aicore') || s.label === 'aicore');
+    if (inst) boundCreds = inst.credentials;
+  } catch (e) {
+    console.warn('[AI Core] Could not parse VCAP_SERVICES:', e.message);
+  }
+  return boundCreds;
+}
+
+function deploymentUrl(deploymentId) {
+  const api = aiCoreBinding()?.serviceurls?.AI_API_URL;
+  return (api && deploymentId) ? `${api.replace(/\/$/, '')}/v2/inference/deployments/${deploymentId}` : undefined;
+}
+
 const AICORE_PROVIDER       = () => (process.env.AICORE_PROVIDER || 'gemini').toLowerCase();
 const IS_CLAUDE             = () => AICORE_PROVIDER() === 'claude';
 const AICORE_BASE_URL       = () => IS_CLAUDE()
-  ? process.env.AICORE_BASE_URL_CLAUDE
-  : (process.env.AICORE_BASE_URL_GEMINI || process.env.AICORE_BASE_URL);
+  ? (process.env.AICORE_BASE_URL_CLAUDE || deploymentUrl(process.env.AICORE_DEPLOYMENT_ID_CLAUDE))
+  : (process.env.AICORE_BASE_URL_GEMINI || process.env.AICORE_BASE_URL || deploymentUrl(process.env.AICORE_DEPLOYMENT_ID_GEMINI));
 const AICORE_MODEL          = () => IS_CLAUDE()
   ? (process.env.AICORE_MODEL_CLAUDE || 'claude-opus-4-8')
   : (process.env.AICORE_MODEL_GEMINI || process.env.AICORE_MODEL || 'gemini-2.5-pro');
-const AICORE_CLIENT_ID      = () => process.env.AICORE_CLIENT_ID;
-const AICORE_CLIENT_SECRET  = () => process.env.AICORE_CLIENT_SECRET;
-const AICORE_TOKEN_URL      = () => process.env.AICORE_TOKEN_URL;
+const AICORE_CLIENT_ID      = () => process.env.AICORE_CLIENT_ID     || aiCoreBinding()?.clientid;
+const AICORE_CLIENT_SECRET  = () => process.env.AICORE_CLIENT_SECRET || aiCoreBinding()?.clientsecret;
+const AICORE_TOKEN_URL      = () => process.env.AICORE_TOKEN_URL
+  || (aiCoreBinding()?.url ? `${aiCoreBinding().url.replace(/\/$/, '')}/oauth/token` : undefined);
 const AICORE_RESOURCE_GROUP = () => process.env.AICORE_RESOURCE_GROUP || 'default';
 
 // ── OAuth token cache ─────────────────────────────────────────────────────────

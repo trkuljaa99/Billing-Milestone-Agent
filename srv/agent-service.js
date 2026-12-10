@@ -296,9 +296,13 @@ module.exports = cds.service.impl(async function (srv) {
       null // billingPlan fetched dynamically by s4-client
     );
 
+    // Forward the user's token so a PrincipalPropagation destination posts as that user
+    const authHeader = req.http?.req?.headers?.authorization || '';
+    const jwt = /^bearer /i.test(authHeader) ? authHeader.slice(7) : undefined;
+
     let result;
     try {
-      result = await s4Client.createAllMilestones(session.salesOrderId, sapPayloads);
+      result = await s4Client.createAllMilestones(session.salesOrderId, sapPayloads, { jwt });
     } catch (err) {
       return req.error(500, `SAP creation failed: ${err.message}`);
     }
