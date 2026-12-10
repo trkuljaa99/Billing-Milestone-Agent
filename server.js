@@ -59,7 +59,35 @@ async function requireUser(req, res, next) {
 cds.on('bootstrap', (app) => {
   app.use(cookieParser());
   app.use('/resources', express.static(path.join(__dirname, 'resources')));
-  app.use(['/upload', '/api/suggestSalesOrder', '/api/devMockSession'], requireUser);
+  app.use(['/upload', '/api/suggestSalesOrder', '/api/devMockSession', '/s4check'], requireUser);
+
+  // ── GET /s4check?salesOrder=… — READ-ONLY S/4 connectivity test ──────────
+  // Resolves the destination with the caller's token (principal propagation),
+  // reads the sales order's billing plan and its dates. Writes nothing.
+  app.get('/s4check', async (req, res) => {
+    const so = String(req.query.salesOrder || '').trim();
+    if (!/^\d{1,10}$/.test(so)) return res.status(400).json({ error: 'salesOrder (numeric) is required, e.g. /s4check?salesOrder=40168457' });
+    const auth = req.headers.authorization || '';
+    const jwt  = /^bearer /i.test(auth) ? auth.slice(7) : undefined;
+    const s4   = require('./srv/lib/s4-client');
+    const out  = { destination: process.env.S4_DESTINATION || '(local S4_BASE_URL)', salesOrder: so, userTokenForwarded: !!jwt };
+    try {
+      out.billingPlan = await s4.getBillingPlanId(so, { jwt });
+      const items = await s4.getBillingPlanItems(so, out.billingPlan, { jwt });
+      out.existingDates = items.length;
+      out.items = items.map(i => ({
+        item: i.BillingPlanItem, dateCategory: i.BillingPlanDateCategory, amount: i.BillingPlanAmount,
+        percent: i.BillingPlanAmountPercent, billingType: i.ProposedBillingDocumentType,
+        rule: i.BillingPlanBillingRule, usage: i.BillingPlanMilestoneUsage,
+      }));
+      out.ok = true;
+      res.json(out);
+    } catch (err) {
+      out.ok = false;
+      out.error = err.message;
+      res.status(502).json(out);
+    }
+  });
 
   app.post('/upload', upload.array('files'), async (req, res) => {
     const sessionStore = getSessionStore();
