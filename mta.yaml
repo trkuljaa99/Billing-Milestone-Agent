@@ -94,4 +94,4 @@ resources:
   - name: billing-aicore
     type: org.cloudfoundry.existing-service
     parameters:
-      service-name: "<ai-core-extended-instance-name>"
+      service-name: aicore-ai-qua

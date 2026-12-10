@@ -25,7 +25,7 @@ Browser ──► App Router (XSUAA login) ──► billing-milestone-srv (CAP,
 
 1. The CF space `AI QUA` exists, and the deploying user has the **Space Developer** role in it.
 2. Entitlements in the subaccount: `xsuaa` (application), `destination` (lite), `connectivity` (lite).
-3. The **SAP AI Core instance on the *extended* plan** is in the space `AI QUA`. Put its exact instance name into `mta.yaml` → resource `billing-aicore` → `service-name`. To find the name: BTP Cockpit → space `AI QUA` → Instances, or run `cf services`.
+3. The **SAP AI Core instance on the *extended* plan**, `aicore-ai-qua`, is in the space `AI QUA`. It is already set in `mta.yaml` → resource `billing-aicore`.
 4. AI Core deployments (resource group `default`) that are already RUNNING:
    - `de787be13da702fd`: gemini-2.5-pro (default)
    - `d2ce7dc6d821d933`: anthropic--claude-4.5-sonnet
@@ -89,7 +89,7 @@ BTP Cockpit → subaccount → *Connectivity → Destinations → New Destinatio
 | Proxy Type | OnPremise |
 | Authentication | **PrincipalPropagation** |
 | Location ID | (if set in 2.6) |
-| Additional property `sap-client` | the S/4 QA client, e.g. `100` |
+| Additional property `sap-client` | `100` (S/4 QA client) |
 
 **Check Connection** should return a reachable status. A 401/403 on the check is normal for principal propagation, because no user is attached.
 
