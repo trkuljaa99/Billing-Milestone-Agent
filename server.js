@@ -71,6 +71,17 @@ cds.on('bootstrap', (app) => {
     const jwt  = /^bearer /i.test(auth) ? auth.slice(7) : undefined;
     const s4   = require('./srv/lib/s4-client');
     const out  = { destination: process.env.S4_DESTINATION || '(local S4_BASE_URL)', salesOrder: so, userTokenForwarded: !!jwt };
+    // Identity that principal propagation forwards (needed for Cloud Connector / CERTRULE mapping)
+    if (jwt) {
+      try {
+        const c = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+        out.forwardedIdentity = {
+          user_name: c.user_name, email: c.email, origin: c.origin,
+          given_name: c.given_name, family_name: c.family_name,
+          issuer: c.iss, has_user_id: !!c.user_id, has_zone_id: !!c.zid,
+        };
+      } catch { out.forwardedIdentity = 'token not decodable'; }
+    }
     try {
       out.billingPlan = await s4.getBillingPlanId(so, { jwt });
       const items = await s4.getBillingPlanItems(so, out.billingPlan, { jwt });

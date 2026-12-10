@@ -41,9 +41,21 @@ function describeError(err) {
   if (r) {
     const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data);
     const sapMsg = r.data?.error?.message?.value;
-    return `${r.status} ${sapMsg || body}`.slice(0, 1000);
+    // ABAP logon/error pages are HTML — show only their <title>
+    const title  = (/<title>([^<]*)<\/title>/i.exec(body) || [])[1];
+    return `${r.status} ${sapMsg || (title ? `[S/4 page] ${title}` : body)}`.slice(0, 1000);
   }
   return err.message;
+}
+
+function statusOf(err) {
+  return (err.response || err.cause?.response)?.status;
+}
+
+/** Appends an OData query with proper percent-encoding (the SDK leaves spaces raw). */
+function withQuery(path, query) {
+  const qs = Object.entries(query).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return qs ? `${path}?${qs}` : path;
 }
 
 /**
@@ -58,22 +70,30 @@ async function getBillingPlanId(salesOrder, { jwt } = {}) {
   // A_SalesOrderBillingPlanItem is confirmed in the customer system (2025 FPS02);
   // it only helps if the plan already has items, so header lookups come first.
   const attempts = [
-    { url: `${SERVICE_PATH}/A_SalesOrder('${so}')/to_BillingPlan`, params: { $select: 'BillingPlan' } },
-    { url: `${SERVICE_PATH}/A_SalesOrderBillingPlan`,     params: { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' } },
-    { url: `${SERVICE_PATH}/A_SalesOrderBillingPlanItem`, params: { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' } },
+    withQuery(`${SERVICE_PATH}/A_SalesOrder('${so}')/to_BillingPlan`, { $select: 'BillingPlan' }),
+    withQuery(`${SERVICE_PATH}/A_SalesOrderBillingPlan`,     { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' }),
+    withQuery(`${SERVICE_PATH}/A_SalesOrderBillingPlanItem`, { $filter: `SalesOrder eq '${so}'`, $select: 'BillingPlan', $top: '1' }),
   ];
   const errors = [];
-  for (const a of attempts) {
+  for (const url of attempts) {
     try {
       const res = await executeHttpRequest(getDestination(jwt), {
-        method: 'get', url: a.url, params: a.params, headers: { Accept: 'application/json' },
+        method: 'get', url, headers: { Accept: 'application/json' },
       });
       const d = res.data?.d;
       const id = d?.BillingPlan ?? d?.results?.[0]?.BillingPlan;
       if (id) return id;
-      errors.push(`${a.url}: no billing plan`);
+      errors.push(`${url}: no billing plan`);
     } catch (err) {
-      errors.push(`${a.url}: ${describeError(err)}`);
+      // Logon/authorization problems won't be fixed by another query — stop here
+      const st = statusOf(err);
+      if (st === 401 || st === 403) {
+        throw new Error(`S/4 ${st === 401 ? 'logon failed (401)' : 'authorization missing (403)'} for the forwarded user: ${describeError(err)}. ` +
+          (st === 401
+            ? 'Principal propagation: check the Cloud Connector subject pattern and the CERTRULE mapping to the S/4 user.'
+            : 'The S/4 user needs authorization for API_SALES_ORDER_SRV and sales order change.'));
+      }
+      errors.push(`${url}: ${describeError(err)}`);
     }
   }
   throw new Error(`No billing plan found for SalesOrder ${salesOrder}. ` +
